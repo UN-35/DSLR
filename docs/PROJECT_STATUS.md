@@ -1,0 +1,48 @@
+# Current Project Status
+
+- Current milestone: 17 - Repository cleanup and mandatory freeze
+- Last completed milestone: 17
+- Mandatory completion estimate: mandatory implementation, validation, full regression, prohibited-API audit, README, defense documentation, and peer-evaluation rehearsal complete
+- Current validation accuracy: deterministic holdout minimum accuracy `0.98125`; mean accuracy `0.9833333333333334`; full-training accuracy `0.981875`
+- Final model feature count: 10
+- Final model features: Astronomy, Herbology, Divination, Muggle Studies, Ancient Runes, History of Magic, Transfiguration, Potions, Charms, Flying
+- Current model format: JSON `weights.json` contract implemented and validated
+- Dataset loader: implemented and validated
+- Manual statistics: implemented and validated
+- describe.py: implemented
+- histogram.py: implemented
+- scatter_plot.py: implemented
+- pair_plot.py: implemented
+- Preprocessing: implemented and validated
+- Imputation: training-only mean
+- Scaling: training-only population z-score
+- Bias: leading constant enabled
+- Binary sigmoid: implemented
+- Binary cross-entropy: implemented
+- Binary gradient: implemented
+- Batch gradient descent: implemented
+- One-vs-rest: implemented and validated as reusable foundation
+- logreg_train.py: implemented and writes JSON model
+- logreg_predict.py: implemented and writes `houses.csv`
+- Histogram finding: Care of Magical Creatures, score 0.06356550894919492
+- Scatter finding: Astronomy / Defense Against the Dark Arts, correlation -0.9999999999999987
+- Pair-plot finding: final 10-feature training contract frozen in docs/FEATURE_SELECTION.md
+- One-vs-rest class order: Gryffindor, Hufflepuff, Ravenclaw, Slytherin
+- One-vs-rest model dimensions: 4 classifiers, 10 features, 11 weights per classifier
+- Model serialization: implemented and validated with exact load/prediction round trip
+- Real model validation path: `/tmp/dslr_weights.json`, 6019 bytes
+- Real prediction validation path: `/tmp/houses.csv`, 5734 bytes, 400 rows
+- Prediction class distribution: Gryffindor=79, Hufflepuff=144, Ravenclaw=114, Slytherin=63
+- Validation seeds: 42=`0.9875`, 1337=`0.98125`, 2026=`0.98125`
+- Frozen training config: learning_rate=`0.1`, max_iterations=`5000`, tolerance=`1e-9`, minimum_iterations=`1`
+- Full regression artifacts: histogram `/tmp/dslr_m14_hist.png` 44790 bytes; scatter `/tmp/dslr_m14_scatter.png` 72408 bytes; pair plot `/tmp/dslr_m14_pair.png` 2237741 bytes; model `/tmp/dslr_m14_weights.json` 6019 bytes; predictions `/tmp/dslr_m14_houses.csv` 5734 bytes
+- Forbidden API audit: passed; 26 production Python files scanned
+- README: implemented with mandatory commands, architecture, validation results, model format, and limitations
+- Defense notes: implemented in `docs/DEFENSE_NOTES.md`
+- Peer-evaluation rehearsal: completed in `docs/phases/phase_16_peer_evaluation_rehearsal.md`
+- Repository pre-freeze: completed in `docs/phases/phase_17_repository_freeze.md`
+- Final validation report: recorded in `docs/FINAL_VALIDATION_REPORT.md`
+- Tests passing: 411 unittest tests
+- Known blockers: hidden test accuracy cannot be measured without evaluator labels; no blockers for mandatory local workflow
+- Next approved milestone: none
+- Last updated: 2026-08-07 13:47:12 +0100

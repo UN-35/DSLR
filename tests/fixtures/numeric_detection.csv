@@ -1,0 +1,4 @@
+Index,Hogwarts House,AllMissing,ValidInt,ValidDecimal,ValidNegative,ValidScientific,MixedText,NonFinite
+0,Gryffindor,,1,1.5,-2,1e3,alpha,inf
+1,Hufflepuff,NULL,2,2.5,-3,2e3,3,-inf
+2,Ravenclaw,None,3,3.5,-4,3e3,4,5

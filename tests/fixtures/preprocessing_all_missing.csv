@@ -1,0 +1,5 @@
+Index,Hogwarts House,Feature A,Feature B
+0,Gryffindor,,10
+1,Hufflepuff,NaN,20
+2,Ravenclaw,NULL,30
+3,Slytherin,None,40

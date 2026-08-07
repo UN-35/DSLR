@@ -1,0 +1,5 @@
+Index,Hogwarts House,Name,Feature A,Feature B,All Missing,Feature C
+0,Gryffindor,Ada,1,,,
+1,Hufflepuff,Lin,,-2,,1.5
+2,Ravenclaw,Mia,3.5,-4,,2.5
+3,Slytherin,Noa,NaN,-6,,3.5

@@ -1,0 +1,9 @@
+Index,Hogwarts House,Homogeneous,Separated,Noisy,AllMissing,Metadata
+0,Gryffindor,1,1,1,,alpha
+1,Gryffindor,2,2,1.5,,beta
+2,Hufflepuff,1,10,2,,gamma
+3,Hufflepuff,2,11,2.5,,delta
+4,Ravenclaw,1,20,8,,epsilon
+5,Ravenclaw,2,21,8.5,,zeta
+6,Slytherin,1,30,9,,eta
+7,Slytherin,2,31,9.5,,theta

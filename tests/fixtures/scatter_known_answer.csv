@@ -1,0 +1,9 @@
+Index,Hogwarts House,First Name,Similar A,Similar B,Other,Inverse
+0,Gryffindor,Harry,1,2,8,-1
+1,Hufflepuff,Cedric,2,4,1,-2
+2,Ravenclaw,Luna,3,6,7,-3
+3,Slytherin,Draco,4,8,2,-4
+4,Gryffindor,Hermione,5,10,6,-5
+5,Hufflepuff,Nymphadora,6,12,3,-6
+6,Ravenclaw,Cho,7,14,5,-7
+7,Slytherin,Pansy,8,16,4,-8
