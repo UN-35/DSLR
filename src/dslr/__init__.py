@@ -230,6 +230,20 @@ _VALIDATION_EXPORTS = {
     "train_full_frozen_model",
 }
 
+_DIAGNOSTIC_EXPORTS = {
+    "DIAGNOSTIC_CHECKPOINTS",
+    "DIAGNOSTIC_OUTPUT_FILES",
+    "DIAGNOSTIC_SPLIT_SEED",
+    "CheckpointAccuracy",
+    "ClassTrainingDiagnostic",
+    "TrainingDiagnostics",
+    "analyze_training_diagnostics",
+    "analyze_training_diagnostics_file",
+    "create_training_diagnostics",
+    "format_diagnostics_report",
+    "render_training_diagnostics",
+}
+
 
 def __getattr__(name: str):
     """Load NumPy-backed model helpers only when requested."""
@@ -263,13 +277,23 @@ def __getattr__(name: str):
         value = getattr(validation, name)
         globals()[name] = value
         return value
+    if name in _DIAGNOSTIC_EXPORTS:
+        diagnostics = import_module("dslr.diagnostics")
+        value = getattr(diagnostics, name)
+        globals()[name] = value
+        return value
     raise AttributeError(f"module 'dslr' has no attribute {name!r}")
 
 
 __all__ = [
     "CANONICAL_HOUSE_ORDER",
+    "DIAGNOSTIC_CHECKPOINTS",
+    "DIAGNOSTIC_OUTPUT_FILES",
+    "DIAGNOSTIC_SPLIT_SEED",
     "ClassSplitCount",
+    "ClassTrainingDiagnostic",
     "ClassValidationMetric",
+    "CheckpointAccuracy",
     "ConfusionMatrixRow",
     "DEFAULT_DESCRIBE_EXCLUDED_COLUMNS",
     "DEFAULT_HISTOGRAM_BIN_COUNT",
@@ -346,6 +370,7 @@ __all__ = [
     "StatisticsError",
     "TARGET_COLUMN",
     "TrainingConfigurationError",
+    "TrainingDiagnostics",
     "TrainingClassSummary",
     "TrainingReport",
     "TransformedMatrix",
@@ -375,12 +400,15 @@ __all__ = [
     "create_pair_plot_figure",
     "create_scatter",
     "create_scatter_figure",
+    "create_training_diagnostics",
     "derive_model_feature_selection",
     "describe_dataset",
     "ecdf_max_distance",
     "evaluate_csv_holdout",
     "evaluate_holdout",
     "evaluate_robustness",
+    "analyze_training_diagnostics",
+    "analyze_training_diagnostics_file",
     "extract_house_labels",
     "extract_training_labels",
     "extract_paired_points_by_house",
@@ -392,6 +420,7 @@ __all__ = [
     "format_prediction_report",
     "format_scatter_report",
     "format_training_report",
+    "format_diagnostics_report",
     "import_pyplot",
     "load_csv",
     "load_model",
@@ -427,6 +456,7 @@ __all__ = [
     "render_histogram",
     "render_pair_plot",
     "render_scatter",
+    "render_training_diagnostics",
     "save_model",
     "select_describe_columns",
     "select_histogram_columns",

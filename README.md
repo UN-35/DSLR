@@ -85,6 +85,13 @@ python3 logreg_train.py data/dataset_train.csv --optimizer sgd --epochs 50 --see
 python3 logreg_train.py data/dataset_train.csv --optimizer mini-batch --epochs 50 --seed 42 --batch-size 32 --output /tmp/dslr_minibatch_weights.json
 ```
 
+Optional training diagnostics can be generated without changing training or
+prediction behavior:
+
+```bash
+MPLBACKEND=Agg python3 tools/training_diagnostics.py data/dataset_train.csv --output-dir /tmp/dslr_diagnostics
+```
+
 The mandatory prediction CSV format is exactly:
 
 ```csv
@@ -250,6 +257,11 @@ gradient, updates all weights simultaneously for that batch, and includes the
 final partial batch. Neither bonus optimizer is the mandatory default, and
 prediction is independent of optimizer type after weights are saved.
 
+Optional diagnostics render loss curves, convergence summaries, validation
+accuracy by batch-GD checkpoint, and learned coefficient comparisons. They use
+the frozen training configuration and train-only holdout validation; they do not
+inspect `dataset_test.csv`.
+
 ## One-Vs-Rest Classification
 
 The multiclass classifier trains exactly one binary model per canonical house:
@@ -307,8 +319,8 @@ accuracy is not measured or claimed.
 
 ## Limitations
 
-- The mandatory workflow remains the default; bonus describe, SGD, and
-  mini-batch paths are opt-in.
+- The mandatory workflow remains the default; bonus describe, SGD, mini-batch,
+  and diagnostics paths are opt-in.
 - No hidden test accuracy is available locally.
 - The feature and hyperparameter decisions are project-specific, not universal
   machine-learning recommendations.
