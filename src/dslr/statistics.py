@@ -11,7 +11,7 @@ from dslr.errors import StatisticsError
 
 @dataclass(frozen=True)
 class DescriptiveStatistics:
-    """Eight required describe fields for one numerical series."""
+    """Required and bonus describe fields for one numerical series."""
 
     count: int
     mean: float | None
@@ -21,6 +21,11 @@ class DescriptiveStatistics:
     median: float | None
     q3: float | None
     maximum: float | None
+    sample_variance: float | None = None
+    value_range: float | None = None
+    iqr: float | None = None
+    missing_count: int = 0
+    skewness: float | None = None
 
 
 def manual_count(values: Iterable[int | float | None]) -> int:
@@ -64,6 +69,12 @@ def manual_std(values: Iterable[int | float | None]) -> float | None:
     return _std_validated(cleaned)
 
 
+def manual_sample_variance(values: Iterable[int | float | None]) -> float | None:
+    """Return sample variance using n - 1 in the denominator."""
+    cleaned = _validated_values(values)
+    return _sample_variance_validated(cleaned)
+
+
 def manual_min(values: Iterable[int | float | None]) -> float | None:
     """Return the minimum non-missing value with an explicit loop."""
     current = None
@@ -92,6 +103,12 @@ def manual_max(values: Iterable[int | float | None]) -> float | None:
     return current
 
 
+def manual_value_range(values: Iterable[int | float | None]) -> float | None:
+    """Return maximum minus minimum for non-missing values."""
+    cleaned = _validated_values(values)
+    return _range_validated(cleaned)
+
+
 def manual_quantile(
     values: Iterable[int | float | None],
     probability: int | float,
@@ -102,29 +119,60 @@ def manual_quantile(
     return _quantile_validated(cleaned, parsed_probability)
 
 
-def summarize(values: Iterable[int | float | None]) -> DescriptiveStatistics:
-    """Return all eight mandatory descriptive-statistics fields."""
+def manual_iqr(values: Iterable[int | float | None]) -> float | None:
+    """Return Q3 minus Q1 using the project quantile interpolation policy."""
     cleaned = _validated_values(values)
+    return _iqr_validated(cleaned)
+
+
+def manual_skewness(values: Iterable[int | float | None]) -> float | None:
+    """Return population-moment skewness, or None when undefined."""
+    cleaned = _validated_values(values)
+    return _skewness_validated(cleaned)
+
+
+def summarize(values: Iterable[int | float | None]) -> DescriptiveStatistics:
+    """Return mandatory and bonus descriptive-statistics fields."""
+    cleaned, missing_count = _validated_values_and_missing_count(values)
     count = _count_validated(cleaned)
+    minimum = _min_validated(cleaned)
+    q1 = _quantile_validated(cleaned, 0.25)
+    median = _quantile_validated(cleaned, 0.50)
+    q3 = _quantile_validated(cleaned, 0.75)
+    maximum = _max_validated(cleaned)
     return DescriptiveStatistics(
         count=count,
         mean=_mean_validated(cleaned, count),
         std=_std_validated(cleaned),
-        minimum=_min_validated(cleaned),
-        q1=_quantile_validated(cleaned, 0.25),
-        median=_quantile_validated(cleaned, 0.50),
-        q3=_quantile_validated(cleaned, 0.75),
-        maximum=_max_validated(cleaned),
+        minimum=minimum,
+        q1=q1,
+        median=median,
+        q3=q3,
+        maximum=maximum,
+        sample_variance=_sample_variance_validated(cleaned),
+        value_range=_range_from_bounds(minimum, maximum),
+        iqr=_iqr_from_quartiles(q1, q3),
+        missing_count=missing_count,
+        skewness=_skewness_validated(cleaned),
     )
 
 
 def _validated_values(values: Iterable[int | float | None]) -> list[float]:
+    cleaned, _ = _validated_values_and_missing_count(values)
+    return cleaned
+
+
+def _validated_values_and_missing_count(
+    values: Iterable[int | float | None],
+) -> tuple[list[float], int]:
     cleaned: list[float] = []
+    missing_count = 0
     for position, value in enumerate(values):
         if value is None:
+            missing_count += 1
             continue
         cleaned.append(_validate_number(value, position))
-    return cleaned
+    return cleaned, missing_count
 
 
 def _validate_number(value: int | float, position: int) -> float:
@@ -200,6 +248,13 @@ def _mean_validated(values: Iterable[float], count: int | None = None) -> float 
 
 
 def _std_validated(values: Iterable[float]) -> float | None:
+    sample_variance = _sample_variance_validated(values)
+    if sample_variance is None:
+        return None
+    return math.sqrt(sample_variance)
+
+
+def _sample_variance_validated(values: Iterable[float]) -> float | None:
     count = _count_validated(values)
     if count < 2:
         return None
@@ -208,7 +263,7 @@ def _std_validated(values: Iterable[float]) -> float | None:
     for value in values:
         difference = value - mean
         squared_total += difference * difference
-    return math.sqrt(squared_total / (count - 1))
+    return squared_total / (count - 1)
 
 
 def _min_validated(values: Iterable[float]) -> float | None:
@@ -231,6 +286,19 @@ def _max_validated(values: Iterable[float]) -> float | None:
     return current
 
 
+def _range_validated(values: Iterable[float]) -> float | None:
+    return _range_from_bounds(_min_validated(values), _max_validated(values))
+
+
+def _range_from_bounds(
+    minimum: float | None,
+    maximum: float | None,
+) -> float | None:
+    if minimum is None or maximum is None:
+        return None
+    return maximum - minimum
+
+
 def _quantile_validated(values: Iterable[float], probability: float) -> float | None:
     ordered = sorted(values)
     count = _count_validated(ordered)
@@ -248,3 +316,35 @@ def _quantile_validated(values: Iterable[float], probability: float) -> float | 
         return lower_value
     fraction = position - lower_index
     return lower_value + fraction * (upper_value - lower_value)
+
+
+def _iqr_validated(values: Iterable[float]) -> float | None:
+    return _iqr_from_quartiles(
+        _quantile_validated(values, 0.25),
+        _quantile_validated(values, 0.75),
+    )
+
+
+def _iqr_from_quartiles(q1: float | None, q3: float | None) -> float | None:
+    if q1 is None or q3 is None:
+        return None
+    return q3 - q1
+
+
+def _skewness_validated(values: Iterable[float]) -> float | None:
+    count = _count_validated(values)
+    if count < 3:
+        return None
+    mean = _mean_validated(values, count)
+    second_moment = 0.0
+    third_moment = 0.0
+    for value in values:
+        difference = value - mean
+        squared = difference * difference
+        second_moment += squared
+        third_moment += squared * difference
+    second_moment /= count
+    if second_moment == 0.0:
+        return None
+    third_moment /= count
+    return third_moment / (second_moment * math.sqrt(second_moment))

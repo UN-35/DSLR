@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import textwrap
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from dslr.csv_loader import Dataset, load_csv
@@ -21,6 +21,11 @@ DESCRIBE_ROW_LABELS = (
     ("50%", "median"),
     ("75%", "q3"),
     ("Max", "maximum"),
+    ("Variance", "sample_variance"),
+    ("Range", "value_range"),
+    ("IQR", "iqr"),
+    ("Missing", "missing_count"),
+    ("Skewness", "skewness"),
 )
 STATISTIC_COLUMN_WIDTH = 9
 FEATURE_COLUMN_WIDTH = 28
@@ -70,7 +75,16 @@ def summarize_dataset(
     descriptions: list[FeatureDescription] = []
     for column in selected_columns:
         values = dataset.numeric_values(column)
-        descriptions.append(FeatureDescription(column, summarize(values)))
+        statistics = summarize(values)
+        descriptions.append(
+            FeatureDescription(
+                column,
+                replace(
+                    statistics,
+                    missing_count=dataset.row_count - statistics.count,
+                ),
+            )
+        )
     return tuple(descriptions)
 
 

@@ -94,7 +94,12 @@ GOLDEN_OUTPUT = (
     "25%                            1.750000                     15.000000\n"
     "50%                            2.500000                     20.000000\n"
     "75%                            3.250000                     25.000000\n"
-    "Max                            4.000000                     30.000000"
+    "Max                            4.000000                     30.000000\n"
+    "Variance                       1.666667                    100.000000\n"
+    "Range                          3.000000                     20.000000\n"
+    "IQR                            1.500000                     10.000000\n"
+    "Missing                        0.000000                      1.000000\n"
+    "Skewness                       0.000000                      0.000000"
 )
 
 
@@ -244,15 +249,39 @@ class TestDescribeFormatting(unittest.TestCase):
         labels = [line.split()[0] for line in table.splitlines()[1:]]
         self.assertEqual(labels, [label for label, _ in DESCRIBE_ROW_LABELS])
 
+    def test_mandatory_first_eight_rows_remain_unchanged(self):
+        self.assertEqual(
+            [label for label, _ in DESCRIBE_ROW_LABELS[:8]],
+            ["Count", "Mean", "Std", "Min", "25%", "50%", "75%", "Max"],
+        )
+
     def test_values_use_six_decimal_places_including_count(self):
         table = format_describe_table(summarize_dataset(load_csv(FIXTURES / "describe_basic.csv")))
         self.assertIn("4.000000", table)
         self.assertRegex(table, r"1\.290994")
         self.assertNotRegex(table, r"\d+\.\d{7,}")
 
+    def test_bonus_row_labels_are_appended_after_mandatory_rows(self):
+        self.assertEqual(
+            [label for label, _ in DESCRIBE_ROW_LABELS[8:]],
+            ["Variance", "Range", "IQR", "Missing", "Skewness"],
+        )
+
     def test_none_values_render_as_nan(self):
         table = format_describe_table(summarize_dataset(load_csv(FIXTURES / "describe_single_value.csv")))
         self.assertIn("NaN", table)
+
+    def test_bonus_values_render_for_missing_and_variance(self):
+        table = format_describe_table(summarize_dataset(load_csv(FIXTURES / "describe_basic.csv")))
+        self.assertIn("Variance", table)
+        self.assertIn("1.666667", table)
+        self.assertIn("Missing", table)
+        self.assertIn("1.000000", table)
+
+    def test_describe_output_is_deterministic_with_bonus_rows(self):
+        first = describe_dataset(FIXTURES / "describe_basic.csv")
+        second = describe_dataset(FIXTURES / "describe_basic.csv")
+        self.assertEqual(first, second)
 
     def test_feature_order_is_preserved(self):
         table = format_describe_table(summarize_dataset(load_csv(FIXTURES / "describe_without_metadata.csv")))

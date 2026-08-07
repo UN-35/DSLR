@@ -23,12 +23,16 @@ from dslr import (  # noqa: E402
     StatisticsError,
     load_csv,
     manual_count,
+    manual_iqr,
     manual_max,
     manual_mean,
     manual_min,
     manual_quantile,
+    manual_sample_variance,
+    manual_skewness,
     manual_std,
     manual_sum,
+    manual_value_range,
     summarize,
 )
 
@@ -81,11 +85,14 @@ class TestHandCalculatedStatistics(unittest.TestCase):
         self.assertEqual(summary.count, count)
         self.assertAlmostEqual(summary.mean, mean)
         self.assertAlmostEqual(summary.std, std)
+        self.assertAlmostEqual(summary.sample_variance, std * std)
         self.assertAlmostEqual(summary.minimum, minimum)
         self.assertAlmostEqual(summary.q1, q1)
         self.assertAlmostEqual(summary.median, median)
         self.assertAlmostEqual(summary.q3, q3)
         self.assertAlmostEqual(summary.maximum, maximum)
+        self.assertAlmostEqual(summary.value_range, maximum - minimum)
+        self.assertAlmostEqual(summary.iqr, q3 - q1)
 
     def test_positive_odd_sized_input(self):
         self.assert_summary(
@@ -163,6 +170,56 @@ class TestHandCalculatedStatistics(unittest.TestCase):
 
     def test_unsorted_input_does_not_affect_quantiles(self):
         self.assertEqual(manual_quantile([10, 0, 5], 0.5), 5.0)
+
+
+class TestBonusStatistics(unittest.TestCase):
+    def test_known_sample_variance(self):
+        self.assertAlmostEqual(manual_sample_variance([1, 2, 3, 4]), 5.0 / 3.0)
+        self.assertAlmostEqual(summarize([1, 2, 3, 4]).sample_variance, 5.0 / 3.0)
+
+    def test_variance_matches_standard_deviation_squared(self):
+        values = [-2.5, 0.5, 4.5, 9.5]
+        summary = summarize(values)
+        self.assertAlmostEqual(summary.sample_variance, summary.std * summary.std)
+
+    def test_value_range(self):
+        self.assertEqual(manual_value_range([-3, 4.5, 10]), 13.0)
+        self.assertEqual(summarize([-3, 4.5, 10]).value_range, 13.0)
+
+    def test_iqr_reuses_quantile_policy(self):
+        values = [1, 2, 3, 4]
+        self.assertEqual(manual_iqr(values), 1.5)
+        self.assertEqual(summarize(values).iqr, 1.5)
+
+    def test_missing_count_tracks_none_values(self):
+        self.assertEqual(summarize([1, None, 3, None]).missing_count, 2)
+
+    def test_positive_skewness(self):
+        self.assertGreater(manual_skewness([1, 1, 1, 10]), 0.0)
+
+    def test_negative_skewness(self):
+        self.assertLess(manual_skewness([-10, -1, -1, -1]), 0.0)
+
+    def test_symmetric_data_has_zero_skewness(self):
+        self.assertAlmostEqual(manual_skewness([-2, -1, 0, 1, 2]), 0.0)
+
+    def test_constant_data_has_undefined_skewness(self):
+        summary = summarize([7, 7, 7, 7])
+        self.assertEqual(summary.sample_variance, 0.0)
+        self.assertIsNone(summary.skewness)
+
+    def test_too_few_values_have_undefined_variance_and_skewness(self):
+        summary = summarize([42])
+        self.assertIsNone(summary.sample_variance)
+        self.assertIsNone(summary.std)
+        self.assertIsNone(summary.skewness)
+
+    def test_bonus_statistics_handle_missing_negative_and_decimal_values(self):
+        summary = summarize([-1.5, None, 0.5, 2.5])
+        self.assertEqual(summary.missing_count, 1)
+        self.assertAlmostEqual(summary.value_range, 4.0)
+        self.assertAlmostEqual(summary.iqr, 2.0)
+        self.assertAlmostEqual(summary.sample_variance, 4.0)
 
 
 class TestInputShapesAndPolicies(unittest.TestCase):
@@ -246,6 +303,10 @@ class TestInvalidValues(unittest.TestCase):
             manual_std,
             manual_min,
             manual_max,
+            manual_sample_variance,
+            manual_value_range,
+            manual_iqr,
+            manual_skewness,
             summarize,
         ]:
             with self.subTest(func=func.__name__, value=repr(value)):

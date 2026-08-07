@@ -116,6 +116,18 @@ The describe implementation uses only manual statistics from
 Missing numerical cells are ignored. Invalid values such as strings in numerical
 features, booleans, NaN, and infinity are rejected.
 
+Bonus describe output appends additional manually calculated rows after the
+mandatory eight rows:
+
+- sample variance, using denominator `n - 1`
+- range, as `Max - Min`
+- IQR, as `75% - 25%`
+- missing count, as dataset rows minus observed numeric values
+- skewness, using the population central-moment coefficient `m3 / m2^(3/2)`
+
+Undefined bonus values, such as skewness for constant or too-small samples, are
+shown as `NaN`.
+
 ## Visualization Findings
 
 Histogram analysis ranks course features by average pairwise two-sample ECDF
