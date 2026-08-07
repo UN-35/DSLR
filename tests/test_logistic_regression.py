@@ -23,6 +23,7 @@ from dslr import (  # noqa: E402
     BinaryLogisticRegressionResult,
     BinaryTrainingConfig,
     LogisticRegressionError,
+    MiniBatchTrainingConfig,
     OptimizationError,
     StochasticTrainingConfig,
     TrainingConfigurationError,
@@ -35,11 +36,13 @@ from dslr import (  # noqa: E402
     predict_binary_probabilities,
     stable_sigmoid,
     train_binary_logistic_regression,
+    train_binary_logistic_regression_minibatch,
     train_binary_logistic_regression_sgd,
     transform_dataset,
     validate_binary_labels,
     validate_binary_training_config,
     validate_design_matrix,
+    validate_minibatch_training_config,
     validate_stochastic_training_config,
     validate_weights,
 )
@@ -131,6 +134,48 @@ class TestConfigurationValidation(unittest.TestCase):
             with self.subTest(case=case):
                 with self.assertRaises(TrainingConfigurationError):
                     validate_stochastic_training_config(case)
+
+    def test_minibatch_configuration_validation(self):
+        config = validate_minibatch_training_config(None)
+        self.assertEqual(config, MiniBatchTrainingConfig())
+        self.assertEqual(config.learning_rate, 0.01)
+        self.assertEqual(config.epochs, 50)
+        self.assertEqual(config.seed, 42)
+        self.assertEqual(config.batch_size, 32)
+        with self.assertRaises(FrozenInstanceError):
+            config.batch_size = 16
+
+        valid = validate_minibatch_training_config(
+            MiniBatchTrainingConfig(
+                learning_rate=0.2,
+                epochs=3,
+                seed=-7,
+                batch_size=2,
+            )
+        )
+        self.assertEqual(valid.seed, -7)
+        self.assertEqual(valid.batch_size, 2)
+
+        invalid = [
+            MiniBatchTrainingConfig(learning_rate=0.0),
+            MiniBatchTrainingConfig(learning_rate=-1.0),
+            MiniBatchTrainingConfig(learning_rate=float("nan")),
+            MiniBatchTrainingConfig(learning_rate=True),
+            MiniBatchTrainingConfig(epochs=0),
+            MiniBatchTrainingConfig(epochs=-1),
+            MiniBatchTrainingConfig(epochs=True),
+            MiniBatchTrainingConfig(epochs=1.5),
+            MiniBatchTrainingConfig(seed=True),
+            MiniBatchTrainingConfig(seed=1.5),
+            MiniBatchTrainingConfig(batch_size=0),
+            MiniBatchTrainingConfig(batch_size=-1),
+            MiniBatchTrainingConfig(batch_size=True),
+            MiniBatchTrainingConfig(batch_size=1.5),
+        ]
+        for case in invalid:
+            with self.subTest(case=case):
+                with self.assertRaises(TrainingConfigurationError):
+                    validate_minibatch_training_config(case)
 
 
 class TestInputValidation(unittest.TestCase):
@@ -429,6 +474,79 @@ class TestTrainingBehavior(unittest.TestCase):
         self.assertEqual(matrix, matrix_before)
         self.assertEqual(labels, labels_before)
         self.assertEqual(predict_binary_labels(matrix, result.weights), (0, 0, 1, 1))
+
+    def test_minibatch_full_batch_matches_hand_calculated_batch_update(self):
+        result = train_binary_logistic_regression_minibatch(
+            ((1.0, 0.0), (1.0, 1.0)),
+            (0, 1),
+            MiniBatchTrainingConfig(
+                learning_rate=1.0,
+                epochs=1,
+                seed=0,
+                batch_size=10,
+            ),
+        )
+        self.assertAlmostEqual(result.weights[0], 0.0)
+        self.assertAlmostEqual(result.weights[1], 0.25)
+        self.assertEqual(result.iterations_run, 1)
+        self.assertEqual(len(result.losses), 2)
+
+    def test_minibatch_size_one_matches_sgd_for_same_seed(self):
+        matrix = ((1.0, -2.0), (1.0, -1.0), (1.0, 1.0), (1.0, 2.0))
+        labels = (0, 0, 1, 1)
+        minibatch = train_binary_logistic_regression_minibatch(
+            matrix,
+            labels,
+            MiniBatchTrainingConfig(
+                learning_rate=0.1,
+                epochs=8,
+                seed=42,
+                batch_size=1,
+            ),
+        )
+        sgd = train_binary_logistic_regression_sgd(
+            matrix,
+            labels,
+            StochasticTrainingConfig(learning_rate=0.1, epochs=8, seed=42),
+        )
+        self.assertEqual(minibatch, sgd)
+
+    def test_minibatch_handles_partial_batch_improves_and_is_deterministic(self):
+        matrix = [
+            [1.0, -2.0],
+            [1.0, -1.0],
+            [1.0, 0.2],
+            [1.0, 1.0],
+            [1.0, 2.0],
+        ]
+        labels = [0, 0, 1, 1, 1]
+        before_matrix = [list(row) for row in matrix]
+        before_labels = list(labels)
+        config = MiniBatchTrainingConfig(
+            learning_rate=0.1,
+            epochs=25,
+            seed=42,
+            batch_size=2,
+        )
+        first = train_binary_logistic_regression_minibatch(matrix, labels, config)
+        second = train_binary_logistic_regression_minibatch(matrix, labels, config)
+        different_seed = train_binary_logistic_regression_minibatch(
+            matrix,
+            labels,
+            MiniBatchTrainingConfig(
+                learning_rate=0.1,
+                epochs=25,
+                seed=1337,
+                batch_size=2,
+            ),
+        )
+        self.assertEqual(first, second)
+        self.assertNotEqual(first.weights, different_seed.weights)
+        self.assertLess(first.losses[-1], first.losses[0])
+        self.assertTrue(all(math.isfinite(value) for value in first.weights))
+        self.assertTrue(all(math.isfinite(value) for value in first.losses))
+        self.assertEqual(matrix, before_matrix)
+        self.assertEqual(labels, before_labels)
 
     def test_result_is_immutable_and_detached(self):
         matrix = ((1.0, -1.0), (1.0, 1.0))

@@ -21,6 +21,7 @@ from dslr import (  # noqa: E402
     BinaryTrainingConfig,
     CANONICAL_CLASS_ORDER,
     DSLRError,
+    MiniBatchTrainingConfig,
     ONE_VS_REST_SCHEMA_VERSION,
     OneVsRestError,
     OneVsRestModelState,
@@ -193,6 +194,35 @@ class TestOneVsRestTrainingAndPrediction(unittest.TestCase):
         )
         self.assertEqual(first, second)
         self.assertEqual(first.metadata.optimizer, "sgd")
+        self.assertEqual(first.training_config, config)
+        self.assertEqual(tuple(c.class_label for c in first.classifiers), CANONICAL_CLASS_ORDER)
+        self.assertEqual(len(first.classifiers), 4)
+        for classifier in first.classifiers:
+            self.assertEqual(classifier.iterations_run, 8)
+            self.assertTrue(math.isfinite(classifier.final_loss))
+
+    def test_minibatch_trains_all_four_classifiers_and_is_deterministic(self):
+        dataset = fixture_dataset()
+        config = MiniBatchTrainingConfig(
+            learning_rate=0.05,
+            epochs=8,
+            seed=42,
+            batch_size=2,
+        )
+        first = train_one_vs_rest_classifier(
+            dataset,
+            optimizer="mini-batch",
+            minibatch_config=config,
+            features=("Feature A", "Feature B"),
+        )
+        second = train_one_vs_rest_classifier(
+            dataset,
+            optimizer="mini-batch",
+            minibatch_config=config,
+            features=("Feature A", "Feature B"),
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(first.metadata.optimizer, "mini-batch")
         self.assertEqual(first.training_config, config)
         self.assertEqual(tuple(c.class_label for c in first.classifiers), CANONICAL_CLASS_ORDER)
         self.assertEqual(len(first.classifiers), 4)

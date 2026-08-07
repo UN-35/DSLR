@@ -19,6 +19,7 @@ from dslr import (  # noqa: E402
     CANONICAL_CLASS_ORDER,
     BinaryTrainingConfig,
     DatasetNotFoundError,
+    MiniBatchTrainingConfig,
     StochasticTrainingConfig,
     load_csv,
     load_model,
@@ -106,6 +107,29 @@ class TestTrainingOrchestration(unittest.TestCase):
         for summary in first.class_summaries:
             self.assertEqual(summary.iterations_run, 5)
 
+    def test_minibatch_training_orchestration_is_deterministic(self):
+        config = MiniBatchTrainingConfig(
+            learning_rate=0.01,
+            epochs=5,
+            seed=42,
+            batch_size=32,
+        )
+        first = train_model_from_csv(
+            REPO_ROOT / "data" / "dataset_train.csv",
+            optimizer="mini-batch",
+            minibatch_config=config,
+        )
+        second = train_model_from_csv(
+            REPO_ROOT / "data" / "dataset_train.csv",
+            optimizer="mini-batch",
+            minibatch_config=config,
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(first.optimizer, "mini-batch")
+        self.assertEqual(len(first.class_summaries), 4)
+        for summary in first.class_summaries:
+            self.assertEqual(summary.iterations_run, 5)
+
     def test_missing_training_path_fails(self):
         with self.assertRaises(DatasetNotFoundError):
             train_model_from_csv(REPO_ROOT / "does-not-exist.csv")
@@ -119,6 +143,7 @@ class TestTrainingCli(unittest.TestCase):
         self.assertIn("DATASET", help_result.stdout)
         self.assertIn("--output", help_result.stdout)
         self.assertIn("--optimizer", help_result.stdout)
+        self.assertIn("--batch-size", help_result.stdout)
 
         missing = run_root("logreg_train.py")
         self.assertEqual(missing.returncode, 2)
@@ -146,7 +171,7 @@ class TestTrainingCli(unittest.TestCase):
             load_model(output)
             self.assertFalse((REPO_ROOT / "weights.json").exists())
 
-    def test_cli_supports_explicit_batch_and_sgd_optimizers(self):
+    def test_cli_supports_explicit_batch_sgd_and_minibatch_optimizers(self):
         with tempfile.TemporaryDirectory() as tmp_name:
             tmp = Path(tmp_name)
             batch_output = tmp / "batch.json"
@@ -179,6 +204,26 @@ class TestTrainingCli(unittest.TestCase):
             self.assertIn("Optimizer: sgd", sgd.stdout)
             self.assertTrue(sgd_output.is_file())
             load_model(sgd_output)
+
+            minibatch_output = tmp / "minibatch.json"
+            minibatch = run_root(
+                "logreg_train.py",
+                str(REPO_ROOT / "data" / "dataset_train.csv"),
+                "--optimizer",
+                "mini-batch",
+                "--epochs",
+                "3",
+                "--seed",
+                "42",
+                "--batch-size",
+                "32",
+                "--output",
+                str(minibatch_output),
+            )
+            self.assertEqual(minibatch.returncode, 0, minibatch.stderr)
+            self.assertIn("Optimizer: mini-batch", minibatch.stdout)
+            self.assertTrue(minibatch_output.is_file())
+            load_model(minibatch_output)
 
     def test_default_output_in_temporary_working_directory(self):
         with tempfile.TemporaryDirectory() as tmp_name:

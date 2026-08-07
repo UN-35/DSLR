@@ -24,7 +24,7 @@ def build_parser():
     )
     parser.add_argument(
         "--optimizer",
-        choices=("batch", "sgd"),
+        choices=("batch", "sgd", "mini-batch"),
         default="batch",
         help="Training optimizer to use. Batch gradient descent is mandatory default.",
     )
@@ -32,13 +32,19 @@ def build_parser():
         "--epochs",
         type=int,
         default=50,
-        help="SGD epoch count when --optimizer sgd is selected.",
+        help="Epoch count for stochastic or mini-batch optimizers.",
     )
     parser.add_argument(
         "--seed",
         type=int,
         default=42,
-        help="SGD deterministic shuffle seed when --optimizer sgd is selected.",
+        help="Deterministic shuffle seed for stochastic or mini-batch optimizers.",
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=32,
+        help="Mini-batch size when --optimizer mini-batch is selected.",
     )
     return parser
 
@@ -46,17 +52,30 @@ def build_parser():
 def main(argv=None):
     """Train the model and write the requested JSON file."""
     args = build_parser().parse_args(argv)
-    from dslr import StochasticTrainingConfig, format_training_report, train_and_save_model
+    from dslr import (
+        MiniBatchTrainingConfig,
+        StochasticTrainingConfig,
+        format_training_report,
+        train_and_save_model,
+    )
 
     try:
         sgd_config = None
+        minibatch_config = None
         if args.optimizer == "sgd":
             sgd_config = StochasticTrainingConfig(epochs=args.epochs, seed=args.seed)
+        elif args.optimizer == "mini-batch":
+            minibatch_config = MiniBatchTrainingConfig(
+                epochs=args.epochs,
+                seed=args.seed,
+                batch_size=args.batch_size,
+            )
         report, saved_path = train_and_save_model(
             args.dataset,
             args.output,
             optimizer=args.optimizer,
             sgd_config=sgd_config,
+            minibatch_config=minibatch_config,
         )
     except DSLRError as exc:
         print(f"logreg_train.py: error: {exc}", file=sys.stderr)

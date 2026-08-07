@@ -12,8 +12,10 @@ from dslr.errors import ValidationError
 from dslr.houses import CANONICAL_HOUSE_ORDER, HOUSE_COLUMN
 from dslr.logistic_regression import (
     BinaryTrainingConfig,
+    MiniBatchTrainingConfig,
     StochasticTrainingConfig,
     validate_binary_training_config,
+    validate_minibatch_training_config,
     validate_stochastic_training_config,
 )
 from dslr.one_vs_rest import (
@@ -106,7 +108,7 @@ class ValidationReport:
     seed: int
     validation_fraction: float
     features: tuple[str, ...]
-    training_config: BinaryTrainingConfig | StochasticTrainingConfig
+    training_config: BinaryTrainingConfig | StochasticTrainingConfig | MiniBatchTrainingConfig
     train_row_count: int
     validation_row_count: int
     class_counts: tuple[ClassSplitCount, ...]
@@ -200,14 +202,17 @@ def evaluate_holdout(
     validation_fraction: float = VALIDATION_FRACTION,
     optimizer: str = "batch",
     sgd_config: StochasticTrainingConfig | None = None,
+    minibatch_config: MiniBatchTrainingConfig | None = None,
 ) -> ValidationReport:
     """Train on split-train rows and evaluate manually on validation rows."""
     if optimizer == "batch":
-        training_config: BinaryTrainingConfig | StochasticTrainingConfig = (
+        training_config: BinaryTrainingConfig | StochasticTrainingConfig | MiniBatchTrainingConfig = (
             validate_binary_training_config(config or FROZEN_TRAINING_CONFIG)
         )
     elif optimizer == "sgd":
         training_config = validate_stochastic_training_config(sgd_config)
+    elif optimizer == "mini-batch":
+        training_config = validate_minibatch_training_config(minibatch_config)
     else:
         raise ValidationError(f"unsupported optimizer {optimizer!r}")
     feature_tuple = _resolve_features(features)
@@ -222,6 +227,7 @@ def evaluate_holdout(
         features=feature_tuple,
         optimizer=optimizer,
         sgd_config=training_config if optimizer == "sgd" else None,
+        minibatch_config=training_config if optimizer == "mini-batch" else None,
     )
     training_seconds = time.perf_counter() - started
 
@@ -265,6 +271,7 @@ def evaluate_csv_holdout(
     validation_fraction: float = VALIDATION_FRACTION,
     optimizer: str = "batch",
     sgd_config: StochasticTrainingConfig | None = None,
+    minibatch_config: MiniBatchTrainingConfig | None = None,
 ) -> ValidationReport:
     """Load a labeled CSV and evaluate one deterministic holdout split."""
     return evaluate_holdout(
@@ -275,6 +282,7 @@ def evaluate_csv_holdout(
         validation_fraction=validation_fraction,
         optimizer=optimizer,
         sgd_config=sgd_config,
+        minibatch_config=minibatch_config,
     )
 
 
@@ -286,6 +294,7 @@ def evaluate_robustness(
     validation_fraction: float = VALIDATION_FRACTION,
     optimizer: str = "batch",
     sgd_config: StochasticTrainingConfig | None = None,
+    minibatch_config: MiniBatchTrainingConfig | None = None,
 ) -> RobustnessReport:
     """Evaluate the same candidate across deterministic stratified seeds."""
     seed_tuple = tuple(seeds)
@@ -300,6 +309,7 @@ def evaluate_robustness(
             validation_fraction=validation_fraction,
             optimizer=optimizer,
             sgd_config=sgd_config,
+            minibatch_config=minibatch_config,
         )
         for seed in seed_tuple
     )

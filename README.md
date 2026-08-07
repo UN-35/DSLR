@@ -78,10 +78,11 @@ python3 logreg_predict.py data/dataset_test.csv weights.json --output houses.csv
 ```
 
 The mandatory training optimizer remains deterministic full-batch gradient
-descent. Bonus SGD is available only when explicitly requested:
+descent. Bonus optimizers are available only when explicitly requested:
 
 ```bash
 python3 logreg_train.py data/dataset_train.csv --optimizer sgd --epochs 50 --seed 42 --output /tmp/dslr_sgd_weights.json
+python3 logreg_train.py data/dataset_train.csv --optimizer mini-batch --epochs 50 --seed 42 --batch-size 32 --output /tmp/dslr_minibatch_weights.json
 ```
 
 The mandatory prediction CSV format is exactly:
@@ -228,7 +229,7 @@ Training uses deterministic full-batch gradient descent:
 - all weights start at zero
 - every update uses the complete matrix
 - all weights update simultaneously
-- no regularization, stochastic gradient descent, or external optimizer is used
+- no regularization or external optimizer is used
 - loss history records the initial loss and every post-update loss
 
 Frozen training hyperparameters:
@@ -241,8 +242,13 @@ Frozen training hyperparameters:
 Bonus stochastic gradient descent is implemented as an optional optimizer. For
 each epoch it shuffles row indices with `random.Random(seed)`, visits one row at
 a time, computes that row's logistic error, and updates all weights from that
-single sample. It is not the mandatory default and is not used by prediction
-except through whatever weights were saved by training.
+single sample.
+
+Bonus mini-batch gradient descent is also optional. It uses the same
+deterministic shuffle policy, splits rows into batches, computes the batch
+gradient, updates all weights simultaneously for that batch, and includes the
+final partial batch. Neither bonus optimizer is the mandatory default, and
+prediction is independent of optimizer type after weights are saved.
 
 ## One-Vs-Rest Classification
 
@@ -301,8 +307,8 @@ accuracy is not measured or claimed.
 
 ## Limitations
 
-- The project implements only the mandatory workflow, not bonus optimizers or
-  expanded describe fields.
+- The mandatory workflow remains the default; bonus describe, SGD, and
+  mini-batch paths are opt-in.
 - No hidden test accuracy is available locally.
 - The feature and hyperparameter decisions are project-specific, not universal
   machine-learning recommendations.

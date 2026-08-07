@@ -24,6 +24,7 @@ from dslr import (  # noqa: E402
     VALIDATION_TARGET_ACCURACY,
     BinaryTrainingConfig,
     ClassValidationMetric,
+    MiniBatchTrainingConfig,
     StochasticTrainingConfig,
     ValidationError,
     class_metrics,
@@ -207,6 +208,34 @@ class TestHoldoutEvaluation(unittest.TestCase):
         )
         self.assertEqual(first.accuracy, second.accuracy)
         self.assertEqual(first.model_state.metadata.optimizer, "sgd")
+        self.assertEqual(first.training_config, config)
+
+    def test_minibatch_holdout_evaluation_is_deterministic(self):
+        dataset = small_dataset()
+        config = MiniBatchTrainingConfig(
+            learning_rate=0.05,
+            epochs=4,
+            seed=42,
+            batch_size=2,
+        )
+        first = evaluate_holdout(
+            dataset,
+            seed=7,
+            optimizer="mini-batch",
+            minibatch_config=config,
+            features=("Useful A", "Useful B"),
+            validation_fraction=0.5,
+        )
+        second = evaluate_holdout(
+            dataset,
+            seed=7,
+            optimizer="mini-batch",
+            minibatch_config=config,
+            features=("Useful A", "Useful B"),
+            validation_fraction=0.5,
+        )
+        self.assertEqual(first.accuracy, second.accuracy)
+        self.assertEqual(first.model_state.metadata.optimizer, "mini-batch")
         self.assertEqual(first.training_config, config)
 
 

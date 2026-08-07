@@ -9,8 +9,10 @@ from dslr.csv_loader import load_csv
 from dslr.errors import TrainingConfigurationError
 from dslr.logistic_regression import (
     BinaryTrainingConfig,
+    MiniBatchTrainingConfig,
     StochasticTrainingConfig,
     validate_binary_training_config,
+    validate_minibatch_training_config,
     validate_stochastic_training_config,
 )
 from dslr.model_io import save_model
@@ -52,12 +54,15 @@ def train_model_from_csv(
     config: BinaryTrainingConfig | None = None,
     optimizer: str = "batch",
     sgd_config: StochasticTrainingConfig | None = None,
+    minibatch_config: MiniBatchTrainingConfig | None = None,
 ) -> TrainingReport:
     """Load a labeled training CSV and train the reusable one-vs-rest model."""
     if optimizer == "batch":
         training_config = validate_binary_training_config(config)
     elif optimizer == "sgd":
         training_config = validate_stochastic_training_config(sgd_config)
+    elif optimizer == "mini-batch":
+        training_config = validate_minibatch_training_config(minibatch_config)
     else:
         raise TrainingConfigurationError(f"unsupported optimizer {optimizer!r}")
     dataset = load_csv(dataset_path)
@@ -66,6 +71,7 @@ def train_model_from_csv(
         config=training_config if optimizer == "batch" else None,
         optimizer=optimizer,
         sgd_config=training_config if optimizer == "sgd" else None,
+        minibatch_config=training_config if optimizer == "mini-batch" else None,
     )
     labels = extract_training_labels(dataset)
     predictions = predict_house_labels(dataset, model_state)
@@ -96,6 +102,7 @@ def train_and_save_model(
     config: BinaryTrainingConfig | None = None,
     optimizer: str = "batch",
     sgd_config: StochasticTrainingConfig | None = None,
+    minibatch_config: MiniBatchTrainingConfig | None = None,
 ) -> tuple[TrainingReport, Path]:
     """Train a model from a CSV path and save it as deterministic JSON."""
     report = train_model_from_csv(
@@ -103,6 +110,7 @@ def train_and_save_model(
         config=config,
         optimizer=optimizer,
         sgd_config=sgd_config,
+        minibatch_config=minibatch_config,
     )
     saved_path = save_model(report.model_state, output_path)
     return report, saved_path

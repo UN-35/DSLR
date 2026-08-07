@@ -37,6 +37,16 @@ class StochasticTrainingConfig:
 
 
 @dataclass(frozen=True)
+class MiniBatchTrainingConfig:
+    """Immutable mini-batch gradient-descent configuration."""
+
+    learning_rate: float = 0.01
+    epochs: int = 50
+    seed: int = 42
+    batch_size: int = 32
+
+
+@dataclass(frozen=True)
 class BinaryLogisticRegressionResult:
     """Immutable binary logistic-regression training result."""
 
@@ -118,6 +128,44 @@ def validate_stochastic_training_config(
         learning_rate=learning_rate,
         epochs=epochs,
         seed=seed,
+    )
+
+
+def validate_minibatch_training_config(
+    config: MiniBatchTrainingConfig | None,
+) -> MiniBatchTrainingConfig:
+    """Validate and return a mini-batch GD training configuration."""
+    if config is None:
+        config = MiniBatchTrainingConfig()
+    if not isinstance(config, MiniBatchTrainingConfig):
+        raise TrainingConfigurationError(
+            f"expected MiniBatchTrainingConfig, got {type(config).__name__}"
+        )
+    learning_rate = _coerce_positive_float(
+        config.learning_rate,
+        "learning_rate",
+        TrainingConfigurationError,
+    )
+    epochs = _coerce_positive_int(
+        config.epochs,
+        "epochs",
+        TrainingConfigurationError,
+    )
+    seed = _coerce_int(
+        config.seed,
+        "seed",
+        TrainingConfigurationError,
+    )
+    batch_size = _coerce_positive_int(
+        config.batch_size,
+        "batch_size",
+        TrainingConfigurationError,
+    )
+    return MiniBatchTrainingConfig(
+        learning_rate=learning_rate,
+        epochs=epochs,
+        seed=seed,
+        batch_size=batch_size,
     )
 
 
@@ -408,6 +456,78 @@ def train_binary_logistic_regression_sgd(
                 new_weights = weights - validated_config.learning_rate * error * row
             if not np.all(np.isfinite(new_weights)):
                 raise OptimizationError("non-finite SGD weight update")
+            weights = new_weights
+        losses.append(_loss_for_arrays(label_values, design @ weights))
+
+    gradient = np.array(
+        compute_binary_gradient(design, label_values, weights),
+        dtype=np.float64,
+    )
+    final_gradient_max_abs = 0.0
+    if gradient.size:
+        final_gradient_max_abs = float(np.max(np.abs(gradient)))
+    if not math.isfinite(final_gradient_max_abs):
+        raise OptimizationError("non-finite final gradient magnitude")
+
+    result_losses = tuple(float(value) for value in losses)
+    for value in result_losses:
+        if not math.isfinite(value):
+            raise OptimizationError("non-finite loss recorded in history")
+    return BinaryLogisticRegressionResult(
+        weights=_array_to_tuple(weights),
+        losses=result_losses,
+        iterations_run=validated_config.epochs,
+        converged=False,
+        final_gradient_max_abs=final_gradient_max_abs,
+    )
+
+
+def train_binary_logistic_regression_minibatch(
+    matrix,
+    labels,
+    config: MiniBatchTrainingConfig | None = None,
+    initial_weights=None,
+) -> BinaryLogisticRegressionResult:
+    """Train a binary logistic model with deterministic mini-batch GD."""
+    validated_config = validate_minibatch_training_config(config)
+    design = validate_design_matrix(matrix)
+    label_values = validate_binary_labels(
+        labels,
+        expected_rows=design.shape[0],
+        require_both_classes=True,
+    )
+    if initial_weights is None:
+        weights = np.zeros(design.shape[1], dtype=np.float64)
+    else:
+        weights = validate_weights(initial_weights, design.shape[1]).copy()
+
+    losses: list[float] = [_loss_for_arrays(label_values, design @ weights)]
+    indices = list(range(design.shape[0]))
+    rng = random.Random(validated_config.seed)
+
+    for _ in range(validated_config.epochs):
+        shuffled = list(indices)
+        rng.shuffle(shuffled)
+        for start in range(0, len(shuffled), validated_config.batch_size):
+            batch_indices = shuffled[start : start + validated_config.batch_size]
+            batch_design = design[batch_indices, :]
+            batch_labels = label_values[batch_indices]
+            logits = batch_design @ weights
+            if not np.all(np.isfinite(logits)):
+                raise OptimizationError("non-finite logits during mini-batch optimization")
+            probabilities = _sigmoid_array(logits)
+            if not np.all(np.isfinite(probabilities)):
+                raise OptimizationError(
+                    "non-finite probabilities during mini-batch optimization"
+                )
+            residuals = probabilities - batch_labels
+            gradient = (batch_design.T @ residuals) / batch_design.shape[0]
+            if not np.all(np.isfinite(gradient)):
+                raise OptimizationError("non-finite mini-batch gradient")
+            with np.errstate(over="ignore", invalid="ignore"):
+                new_weights = weights - validated_config.learning_rate * gradient
+            if not np.all(np.isfinite(new_weights)):
+                raise OptimizationError("non-finite mini-batch weight update")
             weights = new_weights
         losses.append(_loss_for_arrays(label_values, design @ weights))
 
