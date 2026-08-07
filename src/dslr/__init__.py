@@ -142,6 +142,7 @@ from dslr.statistics import (
 _LOGISTIC_EXPORTS = {
     "BinaryLogisticRegressionResult",
     "BinaryTrainingConfig",
+    "StochasticTrainingConfig",
     "binary_cross_entropy_from_logits",
     "compute_binary_gradient",
     "predict_binary_labels",
@@ -149,9 +150,11 @@ _LOGISTIC_EXPORTS = {
     "predict_binary_probabilities",
     "stable_sigmoid",
     "train_binary_logistic_regression",
+    "train_binary_logistic_regression_sgd",
     "validate_binary_labels",
     "validate_binary_training_config",
     "validate_design_matrix",
+    "validate_stochastic_training_config",
     "validate_weights",
 }
 
@@ -279,6 +282,7 @@ __all__ = [
     "DescriptiveStatistics",
     "BinaryLogisticRegressionResult",
     "BinaryTrainingConfig",
+    "StochasticTrainingConfig",
     "BinaryClassifierState",
     "CANONICAL_CLASS_ORDER",
     "FEATURES_PER_BLOCK",
@@ -431,6 +435,7 @@ __all__ = [
     "summarize",
     "summarize_dataset",
     "train_binary_logistic_regression",
+    "train_binary_logistic_regression_sgd",
     "train_and_save_model",
     "train_model_from_csv",
     "train_full_frozen_model",
@@ -443,6 +448,7 @@ __all__ = [
     "validate_one_vs_rest_state",
     "validate_preprocessing_state",
     "validate_selection_thresholds",
+    "validate_stochastic_training_config",
     "validate_weights",
     "write_predictions",
 ]

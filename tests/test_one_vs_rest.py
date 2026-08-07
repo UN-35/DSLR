@@ -26,6 +26,7 @@ from dslr import (  # noqa: E402
     OneVsRestModelState,
     OneVsRestStateError,
     OneVsRestTrainingMetadata,
+    StochasticTrainingConfig,
     extract_training_labels,
     fit_preprocessor,
     load_csv,
@@ -174,6 +175,30 @@ class TestOneVsRestTrainingAndPrediction(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(tuple(dataset.headers), headers_before)
         self.assertEqual(tuple(tuple(row.items()) for row in dataset.rows), rows_before)
+
+    def test_sgd_trains_all_four_classifiers_and_is_deterministic(self):
+        dataset = fixture_dataset()
+        config = StochasticTrainingConfig(learning_rate=0.05, epochs=8, seed=42)
+        first = train_one_vs_rest_classifier(
+            dataset,
+            optimizer="sgd",
+            sgd_config=config,
+            features=("Feature A", "Feature B"),
+        )
+        second = train_one_vs_rest_classifier(
+            dataset,
+            optimizer="sgd",
+            sgd_config=config,
+            features=("Feature A", "Feature B"),
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(first.metadata.optimizer, "sgd")
+        self.assertEqual(first.training_config, config)
+        self.assertEqual(tuple(c.class_label for c in first.classifiers), CANONICAL_CLASS_ORDER)
+        self.assertEqual(len(first.classifiers), 4)
+        for classifier in first.classifiers:
+            self.assertEqual(classifier.iterations_run, 8)
+            self.assertTrue(math.isfinite(classifier.final_loss))
 
 
 class TestOneVsRestStateAndSerialization(unittest.TestCase):

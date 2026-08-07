@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 from collections.abc import Iterable
 from dataclasses import dataclass
 from numbers import Real
@@ -24,6 +25,15 @@ class BinaryTrainingConfig:
     max_iterations: int = 5000
     tolerance: float = 1e-9
     minimum_iterations: int = 1
+
+
+@dataclass(frozen=True)
+class StochasticTrainingConfig:
+    """Immutable stochastic gradient-descent configuration."""
+
+    learning_rate: float = 0.01
+    epochs: int = 50
+    seed: int = 42
 
 
 @dataclass(frozen=True)
@@ -76,6 +86,38 @@ def validate_binary_training_config(
         max_iterations=max_iterations,
         tolerance=tolerance,
         minimum_iterations=minimum_iterations,
+    )
+
+
+def validate_stochastic_training_config(
+    config: StochasticTrainingConfig | None,
+) -> StochasticTrainingConfig:
+    """Validate and return an SGD training configuration."""
+    if config is None:
+        config = StochasticTrainingConfig()
+    if not isinstance(config, StochasticTrainingConfig):
+        raise TrainingConfigurationError(
+            f"expected StochasticTrainingConfig, got {type(config).__name__}"
+        )
+    learning_rate = _coerce_positive_float(
+        config.learning_rate,
+        "learning_rate",
+        TrainingConfigurationError,
+    )
+    epochs = _coerce_positive_int(
+        config.epochs,
+        "epochs",
+        TrainingConfigurationError,
+    )
+    seed = _coerce_int(
+        config.seed,
+        "seed",
+        TrainingConfigurationError,
+    )
+    return StochasticTrainingConfig(
+        learning_rate=learning_rate,
+        epochs=epochs,
+        seed=seed,
     )
 
 
@@ -328,6 +370,70 @@ def train_binary_logistic_regression(
     )
 
 
+def train_binary_logistic_regression_sgd(
+    matrix,
+    labels,
+    config: StochasticTrainingConfig | None = None,
+    initial_weights=None,
+) -> BinaryLogisticRegressionResult:
+    """Train a binary logistic model with deterministic single-sample SGD."""
+    validated_config = validate_stochastic_training_config(config)
+    design = validate_design_matrix(matrix)
+    label_values = validate_binary_labels(
+        labels,
+        expected_rows=design.shape[0],
+        require_both_classes=True,
+    )
+    if initial_weights is None:
+        weights = np.zeros(design.shape[1], dtype=np.float64)
+    else:
+        weights = validate_weights(initial_weights, design.shape[1]).copy()
+
+    losses: list[float] = [_loss_for_arrays(label_values, design @ weights)]
+    indices = list(range(design.shape[0]))
+    rng = random.Random(validated_config.seed)
+
+    for _ in range(validated_config.epochs):
+        shuffled = list(indices)
+        rng.shuffle(shuffled)
+        for row_index in shuffled:
+            row = design[row_index]
+            label = label_values[row_index]
+            logit = float(row @ weights)
+            if not math.isfinite(logit):
+                raise OptimizationError("non-finite logit during SGD optimization")
+            probability = stable_sigmoid(logit)
+            error = probability - label
+            with np.errstate(over="ignore", invalid="ignore"):
+                new_weights = weights - validated_config.learning_rate * error * row
+            if not np.all(np.isfinite(new_weights)):
+                raise OptimizationError("non-finite SGD weight update")
+            weights = new_weights
+        losses.append(_loss_for_arrays(label_values, design @ weights))
+
+    gradient = np.array(
+        compute_binary_gradient(design, label_values, weights),
+        dtype=np.float64,
+    )
+    final_gradient_max_abs = 0.0
+    if gradient.size:
+        final_gradient_max_abs = float(np.max(np.abs(gradient)))
+    if not math.isfinite(final_gradient_max_abs):
+        raise OptimizationError("non-finite final gradient magnitude")
+
+    result_losses = tuple(float(value) for value in losses)
+    for value in result_losses:
+        if not math.isfinite(value):
+            raise OptimizationError("non-finite loss recorded in history")
+    return BinaryLogisticRegressionResult(
+        weights=_array_to_tuple(weights),
+        losses=result_losses,
+        iterations_run=validated_config.epochs,
+        converged=False,
+        final_gradient_max_abs=final_gradient_max_abs,
+    )
+
+
 def _materialize_matrix(matrix) -> list:
     if isinstance(matrix, np.ndarray):
         if matrix.ndim != 2:
@@ -407,6 +513,12 @@ def _coerce_nonnegative_int(value, label: str, error_type: type[Exception]) -> i
         raise error_type(f"{label} must be a nonnegative int, got {value!r}")
     if value < 0:
         raise error_type(f"{label} must be nonnegative, got {value!r}")
+    return value
+
+
+def _coerce_int(value, label: str, error_type: type[Exception]) -> int:
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, int):
+        raise error_type(f"{label} must be an int, got {value!r}")
     return value
 
 

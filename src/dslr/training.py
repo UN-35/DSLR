@@ -6,7 +6,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dslr.csv_loader import load_csv
-from dslr.logistic_regression import BinaryTrainingConfig, validate_binary_training_config
+from dslr.errors import TrainingConfigurationError
+from dslr.logistic_regression import (
+    BinaryTrainingConfig,
+    StochasticTrainingConfig,
+    validate_binary_training_config,
+    validate_stochastic_training_config,
+)
 from dslr.model_io import save_model
 from dslr.one_vs_rest import (
     OneVsRestModelState,
@@ -38,16 +44,29 @@ class TrainingReport:
     class_order: tuple[str, ...]
     class_summaries: tuple[TrainingClassSummary, ...]
     training_accuracy: float
+    optimizer: str
 
 
 def train_model_from_csv(
     dataset_path,
     config: BinaryTrainingConfig | None = None,
+    optimizer: str = "batch",
+    sgd_config: StochasticTrainingConfig | None = None,
 ) -> TrainingReport:
     """Load a labeled training CSV and train the reusable one-vs-rest model."""
-    training_config = validate_binary_training_config(config)
+    if optimizer == "batch":
+        training_config = validate_binary_training_config(config)
+    elif optimizer == "sgd":
+        training_config = validate_stochastic_training_config(sgd_config)
+    else:
+        raise TrainingConfigurationError(f"unsupported optimizer {optimizer!r}")
     dataset = load_csv(dataset_path)
-    model_state = train_one_vs_rest_classifier(dataset, config=training_config)
+    model_state = train_one_vs_rest_classifier(
+        dataset,
+        config=training_config if optimizer == "batch" else None,
+        optimizer=optimizer,
+        sgd_config=training_config if optimizer == "sgd" else None,
+    )
     labels = extract_training_labels(dataset)
     predictions = predict_house_labels(dataset, model_state)
     accuracy = multiclass_accuracy(labels, predictions)
@@ -67,6 +86,7 @@ def train_model_from_csv(
             for classifier in model_state.classifiers
         ),
         training_accuracy=accuracy,
+        optimizer=optimizer,
     )
 
 
@@ -74,9 +94,16 @@ def train_and_save_model(
     dataset_path,
     output_path,
     config: BinaryTrainingConfig | None = None,
+    optimizer: str = "batch",
+    sgd_config: StochasticTrainingConfig | None = None,
 ) -> tuple[TrainingReport, Path]:
     """Train a model from a CSV path and save it as deterministic JSON."""
-    report = train_model_from_csv(dataset_path, config=config)
+    report = train_model_from_csv(
+        dataset_path,
+        config=config,
+        optimizer=optimizer,
+        sgd_config=sgd_config,
+    )
     saved_path = save_model(report.model_state, output_path)
     return report, saved_path
 
@@ -84,6 +111,7 @@ def train_and_save_model(
 def format_training_report(report: TrainingReport, saved_path) -> str:
     """Return a concise deterministic training summary."""
     lines = [
+        f"Optimizer: {report.optimizer}",
         f"Classes: {', '.join(report.class_order)}",
         f"Features ({report.feature_count}): {', '.join(report.model_state.preprocessing_state.features)}",
         f"Training rows: {report.training_rows}",

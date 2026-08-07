@@ -24,6 +24,7 @@ from dslr import (  # noqa: E402
     VALIDATION_TARGET_ACCURACY,
     BinaryTrainingConfig,
     ClassValidationMetric,
+    StochasticTrainingConfig,
     ValidationError,
     class_metrics,
     confusion_matrix,
@@ -184,6 +185,29 @@ class TestHoldoutEvaluation(unittest.TestCase):
         self.assertEqual(first.mean_accuracy, second.mean_accuracy)
         with self.assertRaises(ValidationError):
             evaluate_robustness(dataset, seeds=())
+
+    def test_sgd_holdout_evaluation_is_deterministic(self):
+        dataset = small_dataset()
+        config = StochasticTrainingConfig(learning_rate=0.05, epochs=4, seed=42)
+        first = evaluate_holdout(
+            dataset,
+            seed=7,
+            optimizer="sgd",
+            sgd_config=config,
+            features=("Useful A", "Useful B"),
+            validation_fraction=0.5,
+        )
+        second = evaluate_holdout(
+            dataset,
+            seed=7,
+            optimizer="sgd",
+            sgd_config=config,
+            features=("Useful A", "Useful B"),
+            validation_fraction=0.5,
+        )
+        self.assertEqual(first.accuracy, second.accuracy)
+        self.assertEqual(first.model_state.metadata.optimizer, "sgd")
+        self.assertEqual(first.training_config, config)
 
 
 class TestValidationSourcePolicy(unittest.TestCase):

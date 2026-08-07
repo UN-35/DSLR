@@ -24,6 +24,7 @@ from dslr import (  # noqa: E402
     BinaryTrainingConfig,
     LogisticRegressionError,
     OptimizationError,
+    StochasticTrainingConfig,
     TrainingConfigurationError,
     binary_cross_entropy_from_logits,
     compute_binary_gradient,
@@ -34,10 +35,12 @@ from dslr import (  # noqa: E402
     predict_binary_probabilities,
     stable_sigmoid,
     train_binary_logistic_regression,
+    train_binary_logistic_regression_sgd,
     transform_dataset,
     validate_binary_labels,
     validate_binary_training_config,
     validate_design_matrix,
+    validate_stochastic_training_config,
     validate_weights,
 )
 
@@ -97,6 +100,37 @@ class TestConfigurationValidation(unittest.TestCase):
             with self.subTest(config=config):
                 with self.assertRaises(TrainingConfigurationError):
                     validate_binary_training_config(config)
+
+    def test_sgd_configuration_validation(self):
+        config = validate_stochastic_training_config(None)
+        self.assertEqual(config, StochasticTrainingConfig())
+        self.assertEqual(config.learning_rate, 0.01)
+        self.assertEqual(config.epochs, 50)
+        self.assertEqual(config.seed, 42)
+        with self.assertRaises(FrozenInstanceError):
+            config.epochs = 10
+
+        valid = validate_stochastic_training_config(
+            StochasticTrainingConfig(learning_rate=0.2, epochs=3, seed=-7)
+        )
+        self.assertEqual(valid.seed, -7)
+
+        invalid = [
+            StochasticTrainingConfig(learning_rate=0.0),
+            StochasticTrainingConfig(learning_rate=-1.0),
+            StochasticTrainingConfig(learning_rate=float("nan")),
+            StochasticTrainingConfig(learning_rate=True),
+            StochasticTrainingConfig(epochs=0),
+            StochasticTrainingConfig(epochs=-1),
+            StochasticTrainingConfig(epochs=True),
+            StochasticTrainingConfig(epochs=1.5),
+            StochasticTrainingConfig(seed=True),
+            StochasticTrainingConfig(seed=1.5),
+        ]
+        for case in invalid:
+            with self.subTest(case=case):
+                with self.assertRaises(TrainingConfigurationError):
+                    validate_stochastic_training_config(case)
 
 
 class TestInputValidation(unittest.TestCase):
@@ -351,6 +385,50 @@ class TestTrainingBehavior(unittest.TestCase):
                 (0, 1),
                 BinaryTrainingConfig(learning_rate=1e308, max_iterations=2, tolerance=0.0),
             )
+
+    def test_sgd_single_epoch_weight_update_is_hand_calculated(self):
+        result = train_binary_logistic_regression_sgd(
+            ((1.0, 0.0), (1.0, 1.0)),
+            (0, 1),
+            StochasticTrainingConfig(learning_rate=1.0, epochs=1, seed=0),
+        )
+        expected_second_probability = 1.0 / (1.0 + math.exp(0.5))
+        expected_error = expected_second_probability - 1.0
+        self.assertAlmostEqual(result.weights[0], -0.5 - expected_error)
+        self.assertAlmostEqual(result.weights[1], -expected_error)
+        self.assertEqual(result.iterations_run, 1)
+        self.assertEqual(len(result.losses), 2)
+
+    def test_sgd_is_deterministic_by_seed_and_seed_changes_weights(self):
+        matrix = ((1.0, -2.0), (1.0, -1.0), (1.0, 1.0), (1.0, 2.0))
+        labels = (0, 0, 1, 1)
+        config = StochasticTrainingConfig(learning_rate=0.1, epochs=20, seed=42)
+        first = train_binary_logistic_regression_sgd(matrix, labels, config)
+        second = train_binary_logistic_regression_sgd(matrix, labels, config)
+        different_seed = train_binary_logistic_regression_sgd(
+            matrix,
+            labels,
+            StochasticTrainingConfig(learning_rate=0.1, epochs=20, seed=1337),
+        )
+        self.assertEqual(first, second)
+        self.assertNotEqual(first.weights, different_seed.weights)
+        self.assertTrue(all(math.isfinite(value) for value in first.weights))
+        self.assertTrue(all(math.isfinite(value) for value in first.losses))
+
+    def test_sgd_improves_synthetic_separable_loss_without_mutating_inputs(self):
+        matrix = [[1.0, -2.0], [1.0, -1.0], [1.0, 1.0], [1.0, 2.0]]
+        labels = [0, 0, 1, 1]
+        matrix_before = [list(row) for row in matrix]
+        labels_before = list(labels)
+        result = train_binary_logistic_regression_sgd(
+            matrix,
+            labels,
+            StochasticTrainingConfig(learning_rate=0.1, epochs=40, seed=42),
+        )
+        self.assertLess(result.losses[-1], result.losses[0])
+        self.assertEqual(matrix, matrix_before)
+        self.assertEqual(labels, labels_before)
+        self.assertEqual(predict_binary_labels(matrix, result.weights), (0, 0, 1, 1))
 
     def test_result_is_immutable_and_detached(self):
         matrix = ((1.0, -1.0), (1.0, 1.0))

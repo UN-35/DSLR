@@ -77,6 +77,13 @@ python3 logreg_train.py data/dataset_train.csv --output weights.json
 python3 logreg_predict.py data/dataset_test.csv weights.json --output houses.csv
 ```
 
+The mandatory training optimizer remains deterministic full-batch gradient
+descent. Bonus SGD is available only when explicitly requested:
+
+```bash
+python3 logreg_train.py data/dataset_train.csv --optimizer sgd --epochs 50 --seed 42 --output /tmp/dslr_sgd_weights.json
+```
+
 The mandatory prediction CSV format is exactly:
 
 ```csv
@@ -230,6 +237,12 @@ Frozen training hyperparameters:
 - maximum iterations: `5000`
 - tolerance: `1e-9`
 - minimum iterations: `1`
+
+Bonus stochastic gradient descent is implemented as an optional optimizer. For
+each epoch it shuffles row indices with `random.Random(seed)`, visits one row at
+a time, computes that row's logistic error, and updates all weights from that
+single sample. It is not the mandatory default and is not used by prediction
+except through whatever weights were saved by training.
 
 ## One-Vs-Rest Classification
 

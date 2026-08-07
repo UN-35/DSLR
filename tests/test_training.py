@@ -19,6 +19,7 @@ from dslr import (  # noqa: E402
     CANONICAL_CLASS_ORDER,
     BinaryTrainingConfig,
     DatasetNotFoundError,
+    StochasticTrainingConfig,
     load_csv,
     load_model,
     predict_house_labels,
@@ -87,6 +88,24 @@ class TestTrainingOrchestration(unittest.TestCase):
         with self.assertRaises(Exception):
             train_model_from_csv(REPO_ROOT / "data" / "dataset_test.csv", config=config)
 
+    def test_sgd_training_orchestration_is_deterministic(self):
+        config = StochasticTrainingConfig(learning_rate=0.01, epochs=5, seed=42)
+        first = train_model_from_csv(
+            REPO_ROOT / "data" / "dataset_train.csv",
+            optimizer="sgd",
+            sgd_config=config,
+        )
+        second = train_model_from_csv(
+            REPO_ROOT / "data" / "dataset_train.csv",
+            optimizer="sgd",
+            sgd_config=config,
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(first.optimizer, "sgd")
+        self.assertEqual(len(first.class_summaries), 4)
+        for summary in first.class_summaries:
+            self.assertEqual(summary.iterations_run, 5)
+
     def test_missing_training_path_fails(self):
         with self.assertRaises(DatasetNotFoundError):
             train_model_from_csv(REPO_ROOT / "does-not-exist.csv")
@@ -99,6 +118,7 @@ class TestTrainingCli(unittest.TestCase):
         self.assertIn("usage:", help_result.stdout)
         self.assertIn("DATASET", help_result.stdout)
         self.assertIn("--output", help_result.stdout)
+        self.assertIn("--optimizer", help_result.stdout)
 
         missing = run_root("logreg_train.py")
         self.assertEqual(missing.returncode, 2)
@@ -116,6 +136,7 @@ class TestTrainingCli(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(output.is_file())
+            self.assertIn("Optimizer: batch", result.stdout)
             self.assertIn("Classes:", result.stdout)
             self.assertIn("Features (10):", result.stdout)
             self.assertIn("Training rows: 1600", result.stdout)
@@ -124,6 +145,40 @@ class TestTrainingCli(unittest.TestCase):
             self.assertEqual(result.stderr, "")
             load_model(output)
             self.assertFalse((REPO_ROOT / "weights.json").exists())
+
+    def test_cli_supports_explicit_batch_and_sgd_optimizers(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            batch_output = tmp / "batch.json"
+            batch = run_root(
+                "logreg_train.py",
+                str(REPO_ROOT / "data" / "dataset_train.csv"),
+                "--optimizer",
+                "batch",
+                "--output",
+                str(batch_output),
+            )
+            self.assertEqual(batch.returncode, 0, batch.stderr)
+            self.assertIn("Optimizer: batch", batch.stdout)
+            load_model(batch_output)
+
+            sgd_output = tmp / "sgd.json"
+            sgd = run_root(
+                "logreg_train.py",
+                str(REPO_ROOT / "data" / "dataset_train.csv"),
+                "--optimizer",
+                "sgd",
+                "--epochs",
+                "3",
+                "--seed",
+                "42",
+                "--output",
+                str(sgd_output),
+            )
+            self.assertEqual(sgd.returncode, 0, sgd.stderr)
+            self.assertIn("Optimizer: sgd", sgd.stdout)
+            self.assertTrue(sgd_output.is_file())
+            load_model(sgd_output)
 
     def test_default_output_in_temporary_working_directory(self):
         with tempfile.TemporaryDirectory() as tmp_name:

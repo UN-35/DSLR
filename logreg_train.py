@@ -22,16 +22,42 @@ def build_parser():
         default="weights.json",
         help_text="Model output path.",
     )
+    parser.add_argument(
+        "--optimizer",
+        choices=("batch", "sgd"),
+        default="batch",
+        help="Training optimizer to use. Batch gradient descent is mandatory default.",
+    )
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=50,
+        help="SGD epoch count when --optimizer sgd is selected.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="SGD deterministic shuffle seed when --optimizer sgd is selected.",
+    )
     return parser
 
 
 def main(argv=None):
     """Train the model and write the requested JSON file."""
     args = build_parser().parse_args(argv)
-    from dslr import format_training_report, train_and_save_model
+    from dslr import StochasticTrainingConfig, format_training_report, train_and_save_model
 
     try:
-        report, saved_path = train_and_save_model(args.dataset, args.output)
+        sgd_config = None
+        if args.optimizer == "sgd":
+            sgd_config = StochasticTrainingConfig(epochs=args.epochs, seed=args.seed)
+        report, saved_path = train_and_save_model(
+            args.dataset,
+            args.output,
+            optimizer=args.optimizer,
+            sgd_config=sgd_config,
+        )
     except DSLRError as exc:
         print(f"logreg_train.py: error: {exc}", file=sys.stderr)
         return 1

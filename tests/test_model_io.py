@@ -24,6 +24,7 @@ from dslr import (  # noqa: E402
     BinaryTrainingConfig,
     ModelFormatError,
     ModelIOError,
+    StochasticTrainingConfig,
     load_csv,
     load_model,
     model_state_from_dict,
@@ -49,6 +50,16 @@ def fixture_state():
     )
 
 
+def fixture_sgd_state():
+    dataset = load_csv(FIXTURES / "preprocessing_basic_train.csv")
+    return train_one_vs_rest_classifier(
+        dataset,
+        optimizer="sgd",
+        sgd_config=StochasticTrainingConfig(learning_rate=0.05, epochs=5, seed=42),
+        features=("Feature A", "Feature B"),
+    )
+
+
 class TestModelPayload(unittest.TestCase):
     def test_state_to_dict_contract_and_json_round_trip(self):
         state = fixture_state()
@@ -67,6 +78,18 @@ class TestModelPayload(unittest.TestCase):
         dataset = load_csv(FIXTURES / "preprocessing_basic_train.csv")
         state = fixture_state()
         reconstructed = model_state_from_dict(json.loads(json.dumps(model_state_to_dict(state))))
+        self.assertEqual(
+            predict_house_labels(dataset, reconstructed),
+            predict_house_labels(dataset, state),
+        )
+
+    def test_sgd_model_payload_round_trip_preserves_predictions(self):
+        dataset = load_csv(FIXTURES / "preprocessing_basic_train.csv")
+        state = fixture_sgd_state()
+        payload = model_state_to_dict(state)
+        self.assertEqual(payload["one_vs_rest_state"]["metadata"]["optimizer"], "sgd")
+        reconstructed = model_state_from_dict(json.loads(json.dumps(payload)))
+        self.assertEqual(reconstructed, state)
         self.assertEqual(
             predict_house_labels(dataset, reconstructed),
             predict_house_labels(dataset, state),

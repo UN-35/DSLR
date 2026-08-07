@@ -12,9 +12,12 @@ from dslr.houses import CANONICAL_HOUSE_ORDER, HOUSE_COLUMN, extract_house_label
 from dslr.logistic_regression import (
     BinaryLogisticRegressionResult,
     BinaryTrainingConfig,
+    StochasticTrainingConfig,
     predict_binary_probabilities,
     train_binary_logistic_regression,
+    train_binary_logistic_regression_sgd,
     validate_binary_training_config,
+    validate_stochastic_training_config,
     validate_weights,
 )
 from dslr.preprocessing import (
@@ -51,7 +54,8 @@ class OneVsRestTrainingMetadata:
     feature_count: int
     matrix_column_count: int
     class_order: tuple[str, ...]
-    training_config: BinaryTrainingConfig
+    training_config: BinaryTrainingConfig | StochasticTrainingConfig
+    optimizer: str = "batch"
 
 
 @dataclass(frozen=True)
@@ -62,7 +66,7 @@ class OneVsRestModelState:
     class_order: tuple[str, ...]
     preprocessing_state: PreprocessingState
     classifiers: tuple[BinaryClassifierState, ...]
-    training_config: BinaryTrainingConfig
+    training_config: BinaryTrainingConfig | StochasticTrainingConfig
     metadata: OneVsRestTrainingMetadata
 
 
@@ -111,9 +115,17 @@ def train_one_vs_rest_classifier(
     dataset: Dataset,
     config: BinaryTrainingConfig | None = None,
     features=None,
+    optimizer: str = "batch",
+    sgd_config: StochasticTrainingConfig | None = None,
 ) -> OneVsRestModelState:
     """Fit preprocessing and train one binary classifier per canonical house."""
-    training_config = validate_binary_training_config(config)
+    optimizer_name = _validate_optimizer(optimizer)
+    if optimizer_name == "batch":
+        training_config: BinaryTrainingConfig | StochasticTrainingConfig = (
+            validate_binary_training_config(config)
+        )
+    else:
+        training_config = validate_stochastic_training_config(sgd_config)
     labels = extract_training_labels(dataset)
     preprocessing_state = fit_preprocessor(dataset, features=features, add_bias=True)
     matrix = transform_dataset(dataset, preprocessing_state)
@@ -121,11 +133,18 @@ def train_one_vs_rest_classifier(
     classifiers: list[BinaryClassifierState] = []
     for class_label in CANONICAL_CLASS_ORDER:
         targets = make_one_vs_rest_targets(labels, class_label)
-        result = train_binary_logistic_regression(
-            matrix.rows,
-            targets,
-            training_config,
-        )
+        if optimizer_name == "batch":
+            result = train_binary_logistic_regression(
+                matrix.rows,
+                targets,
+                training_config,
+            )
+        else:
+            result = train_binary_logistic_regression_sgd(
+                matrix.rows,
+                targets,
+                training_config,
+            )
         classifiers.append(_classifier_from_result(class_label, result))
 
     metadata = OneVsRestTrainingMetadata(
@@ -134,6 +153,7 @@ def train_one_vs_rest_classifier(
         matrix_column_count=matrix.column_count,
         class_order=CANONICAL_CLASS_ORDER,
         training_config=training_config,
+        optimizer=optimizer_name,
     )
     state = OneVsRestModelState(
         schema_version=ONE_VS_REST_SCHEMA_VERSION,
@@ -228,7 +248,14 @@ def validate_one_vs_rest_state(state: OneVsRestModelState) -> None:
         )
     _validate_class_order(state.class_order)
     validate_preprocessing_state(state.preprocessing_state)
-    training_config = validate_binary_training_config(state.training_config)
+    if isinstance(state.training_config, BinaryTrainingConfig):
+        training_config = validate_binary_training_config(state.training_config)
+    elif isinstance(state.training_config, StochasticTrainingConfig):
+        training_config = validate_stochastic_training_config(state.training_config)
+    else:
+        raise OneVsRestStateError(
+            f"unsupported training configuration {type(state.training_config).__name__}"
+        )
     if state.training_config != training_config:
         raise OneVsRestStateError("training configuration is not normalized")
     _validate_training_metadata(state.metadata, state)
@@ -243,21 +270,16 @@ def one_vs_rest_state_to_dict(state: OneVsRestModelState) -> dict[str, Any]:
         "class_order": list(state.class_order),
         "preprocessing_state": preprocessing_state_to_dict(state.preprocessing_state),
         "training_config": {
-            "learning_rate": state.training_config.learning_rate,
-            "max_iterations": state.training_config.max_iterations,
-            "tolerance": state.training_config.tolerance,
-            "minimum_iterations": state.training_config.minimum_iterations,
+            **_training_config_to_dict(state.training_config),
         },
         "metadata": {
             "row_count": state.metadata.row_count,
             "feature_count": state.metadata.feature_count,
             "matrix_column_count": state.metadata.matrix_column_count,
             "class_order": list(state.metadata.class_order),
+            "optimizer": state.metadata.optimizer,
             "training_config": {
-                "learning_rate": state.metadata.training_config.learning_rate,
-                "max_iterations": state.metadata.training_config.max_iterations,
-                "tolerance": state.metadata.training_config.tolerance,
-                "minimum_iterations": state.metadata.training_config.minimum_iterations,
+                **_training_config_to_dict(state.metadata.training_config),
             },
         },
         "classifiers": [
@@ -393,19 +415,38 @@ def _validate_training_metadata(
         raise OneVsRestStateError("metadata class order does not match state")
     if metadata.training_config != state.training_config:
         raise OneVsRestStateError("metadata training config does not match state")
+    if metadata.optimizer != _optimizer_for_config(state.training_config):
+        raise OneVsRestStateError("metadata optimizer does not match training config")
 
 
-def _config_from_payload(payload, label: str) -> BinaryTrainingConfig:
+def _config_from_payload(
+    payload,
+    label: str,
+) -> BinaryTrainingConfig | StochasticTrainingConfig:
     if not isinstance(payload, dict):
         raise OneVsRestStateError(f"{label} must be a dict")
-    required = {"learning_rate", "max_iterations", "tolerance", "minimum_iterations"}
+    optimizer = payload.get("optimizer", "batch")
+    if optimizer == "batch":
+        required = {"learning_rate", "max_iterations", "tolerance", "minimum_iterations"}
+    elif optimizer == "sgd":
+        required = {"optimizer", "learning_rate", "epochs", "seed"}
+    else:
+        raise OneVsRestStateError(f"{label} optimizer is invalid: {optimizer!r}")
     _validate_keys(set(payload), required, label)
-    return validate_binary_training_config(
-        BinaryTrainingConfig(
+    if optimizer == "batch":
+        return validate_binary_training_config(
+            BinaryTrainingConfig(
+                learning_rate=payload["learning_rate"],
+                max_iterations=payload["max_iterations"],
+                tolerance=payload["tolerance"],
+                minimum_iterations=payload["minimum_iterations"],
+            )
+        )
+    return validate_stochastic_training_config(
+        StochasticTrainingConfig(
             learning_rate=payload["learning_rate"],
-            max_iterations=payload["max_iterations"],
-            tolerance=payload["tolerance"],
-            minimum_iterations=payload["minimum_iterations"],
+            epochs=payload["epochs"],
+            seed=payload["seed"],
         )
     )
 
@@ -420,16 +461,33 @@ def _metadata_from_payload(payload) -> OneVsRestTrainingMetadata:
         "class_order",
         "training_config",
     }
-    _validate_keys(set(payload), required, "metadata")
+    allowed = set(required)
+    allowed.add("optimizer")
+    actual = set(payload)
+    missing = required - actual
+    extra = actual - allowed
+    if missing:
+        raise OneVsRestStateError(
+            f"metadata missing keys: {', '.join(sorted(missing))}"
+        )
+    if extra:
+        raise OneVsRestStateError(
+            f"metadata has unexpected keys: {', '.join(sorted(extra))}"
+        )
+    training_config = _config_from_payload(
+        payload["training_config"],
+        "metadata.training_config",
+    )
+    optimizer = payload.get("optimizer", _optimizer_for_config(training_config))
+    if optimizer != _optimizer_for_config(training_config):
+        raise OneVsRestStateError("metadata optimizer does not match training config")
     return OneVsRestTrainingMetadata(
         row_count=payload["row_count"],
         feature_count=payload["feature_count"],
         matrix_column_count=payload["matrix_column_count"],
         class_order=_payload_string_tuple(payload["class_order"], "metadata.class_order"),
-        training_config=_config_from_payload(
-            payload["training_config"],
-            "metadata.training_config",
-        ),
+        training_config=training_config,
+        optimizer=optimizer,
     )
 
 
@@ -506,3 +564,42 @@ def _validate_finite_number(value, label: str) -> float:
     if not math.isfinite(parsed):
         raise OneVsRestStateError(f"{label} must be finite, got {value!r}")
     return parsed
+
+
+def _validate_optimizer(optimizer: str) -> str:
+    if optimizer not in ("batch", "sgd"):
+        raise OneVsRestError(f"optimizer must be 'batch' or 'sgd', got {optimizer!r}")
+    return optimizer
+
+
+def _optimizer_for_config(
+    config: BinaryTrainingConfig | StochasticTrainingConfig,
+) -> str:
+    if isinstance(config, BinaryTrainingConfig):
+        return "batch"
+    if isinstance(config, StochasticTrainingConfig):
+        return "sgd"
+    raise OneVsRestStateError(
+        f"unsupported training configuration {type(config).__name__}"
+    )
+
+
+def _training_config_to_dict(
+    config: BinaryTrainingConfig | StochasticTrainingConfig,
+) -> dict[str, int | float | str]:
+    optimizer = _optimizer_for_config(config)
+    if optimizer == "batch":
+        assert isinstance(config, BinaryTrainingConfig)
+        return {
+            "learning_rate": config.learning_rate,
+            "max_iterations": config.max_iterations,
+            "tolerance": config.tolerance,
+            "minimum_iterations": config.minimum_iterations,
+        }
+    assert isinstance(config, StochasticTrainingConfig)
+    return {
+        "optimizer": "sgd",
+        "learning_rate": config.learning_rate,
+        "epochs": config.epochs,
+        "seed": config.seed,
+    }
