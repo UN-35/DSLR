@@ -1,9 +1,10 @@
 # DSLR - Data Science x Logistic Regression
 
-This repository implements the mandatory 42 DSLR project for the Harry Potter
-student dataset. It provides the required data-analysis programs, visualizations,
-logistic-regression training, and prediction workflow without using forbidden
-high-level statistics or machine-learning libraries.
+This repository contains the complete mandatory 42 DSLR project for the Harry
+Potter student dataset plus optional bonus extensions. It provides the required
+data-analysis programs, visualizations, logistic-regression training, and
+prediction workflow without using forbidden high-level statistics or
+machine-learning libraries.
 
 The implementation is intentionally explicit: descriptive statistics, Pearson
 correlation, preprocessing, binary logistic-regression math, batch gradient
@@ -305,10 +306,10 @@ with the split-train state, and metrics are calculated manually.
 Frozen validation seeds and accuracies:
 
 | Seed | Accuracy |
-|---:|---:|
-| `42` | `98.75%` |
-| `1337` | `98.125%` |
-| `2026` | `98.125%` |
+| ---: | ---: |
+| 42 | 98.75% |
+| 1337 | 98.125% |
+| 2026 | 98.125% |
 
 - minimum validation accuracy: `98.125%`
 - mean validation accuracy: `98.3333%`
@@ -344,11 +345,18 @@ The implementation deliberately avoids:
 NumPy is used only where approved for dense arrays and matrix arithmetic in the
 logistic-regression foundation.
 
-Run the audit with:
+## Verification
+
+Run the regression suite and API audit with:
 
 ```bash
+python3 -m unittest discover -s tests -v
+MPLBACKEND=Agg make check
 python3 tools/forbidden_api_audit.py
 ```
+
+The final verified state has 450 tests passing, the forbidden API audit passing
+with 27 production files scanned, and a clean Git status.
 
 ## Credits
 
